@@ -59,7 +59,8 @@ void cjang_parse_query(cjang_request_t *req, const char *raw_query) {
             size_t v_len = eq ? (pair_len - k_len - 1) : 0;
             const char *v_ptr = eq ? (eq + 1) : "";
 
-            if (k_len > 0 && k_len < CJANG_QUERY_KEY_LEN && v_len < CJANG_QUERY_VAL_LEN) {
+            if (req->query_count < CJANG_MAX_QUERY_PARAMS &&
+                k_len > 0 && k_len < CJANG_QUERY_KEY_LEN && v_len < CJANG_QUERY_VAL_LEN) {
                 cjang_query_param_t *qp = &req->query[req->query_count];
                 memcpy(qp->key, p, k_len);
                 qp->key[k_len] = '\0';
