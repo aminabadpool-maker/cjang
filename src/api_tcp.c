@@ -10,6 +10,9 @@
 #include <unistd.h>
 
 static ssize_t read_chunk_retry(int fd, char *buf, size_t cap) {
+    if (fd < 0 || !buf || cap == 0) {
+        return -1;
+    }
     for (;;) {
         ssize_t r = read(fd, buf, cap);
         if (r < 0 && errno == EINTR) {
@@ -17,6 +20,28 @@ static ssize_t read_chunk_retry(int fd, char *buf, size_t cap) {
         }
         return r;
     }
+}
+
+static int send_err_resp(
+    int client_fd,
+    char *resp_buf,
+    size_t resp_cap,
+    int status_code,
+    const char *reason,
+    const char *msg
+) {
+    size_t rlen = cjang_api_build_http_response(
+        resp_buf,
+        resp_cap,
+        status_code,
+        reason,
+        "text/plain; charset=utf-8",
+        msg
+    );
+    if (cjang_write_all_and_close(client_fd, resp_buf, rlen) != 0) {
+        return -1;
+    }
+    return 0;
 }
 
 int cjang_serve_client_fd(
@@ -28,16 +53,22 @@ int cjang_serve_client_fd(
         return -1;
     }
 
-    char req_buf[CJANG_TCP_REQ_CAP];
-    char resp_buf[CJANG_TCP_RESP_CAP];
-    char body_buf[CJANG_TCP_MAX_BODY + 1];
+    char req_buf[CJANG_TCP_REQ_CAP > 1 ? CJANG_TCP_REQ_CAP : 2];
+    char resp_buf[CJANG_TCP_RESP_CAP > 1 ? CJANG_TCP_RESP_CAP : 2];
+    char body_buf[(CJANG_TCP_MAX_BODY > 0 ? CJANG_TCP_MAX_BODY : 1) + 1];
 
+    size_t max_body_cap = sizeof(body_buf) - 1;
     size_t used = 0;
     char *hdr_end = NULL;
+    int read_err = 0;
 
     while (used < sizeof(req_buf) - 1) {
         ssize_t r = read_chunk_retry(client_fd, req_buf + used, (sizeof(req_buf) - 1) - used);
-        if (r <= 0) {
+        if (r < 0) {
+            read_err = 1;
+            break;
+        }
+        if (r == 0) {
             break;
         }
         used += (size_t)r;
@@ -50,51 +81,60 @@ int cjang_serve_client_fd(
     }
 
     if (used == 0) {
-        return cjang_write_all_and_close(client_fd, NULL, 0);
+        int wrc = cjang_write_all_and_close(client_fd, NULL, 0);
+        return (read_err || wrc != 0) ? -1 : 0;
     }
 
     if (hdr_end == NULL) {
-        size_t rlen = cjang_api_build_http_response(
+        return send_err_resp(
+            client_fd,
             resp_buf,
             sizeof(resp_buf),
             400,
             "Bad Request",
-            "text/plain; charset=utf-8",
-            "incomplete headers"
+            read_err ? "socket read error" : "incomplete headers"
         );
-        return cjang_write_all_and_close(client_fd, resp_buf, rlen);
     }
 
     size_t hdr_total_len = (size_t)((hdr_end + 4) - req_buf);
     *hdr_end = '\0'; /* null-terminate headers at \r\n\r\n for header parsing */
 
     size_t expected_body = 0;
-    int cl_rc = cjang_parse_content_length(req_buf, CJANG_TCP_MAX_BODY, &expected_body);
+    int cl_rc = cjang_parse_content_length(req_buf, max_body_cap, &expected_body);
     if (cl_rc == -2) {
-        size_t rlen = cjang_api_build_http_response(
+        return send_err_resp(
+            client_fd,
             resp_buf,
             sizeof(resp_buf),
             413,
             "Payload Too Large",
-            "text/plain; charset=utf-8",
             "body exceeds limit"
         );
-        return cjang_write_all_and_close(client_fd, resp_buf, rlen);
     }
     if (cl_rc < 0) {
-        size_t rlen = cjang_api_build_http_response(
+        return send_err_resp(
+            client_fd,
             resp_buf,
             sizeof(resp_buf),
             400,
             "Bad Request",
-            "text/plain; charset=utf-8",
             "invalid content-length"
         );
-        return cjang_write_all_and_close(client_fd, resp_buf, rlen);
     }
 
     size_t body_got = 0;
     if (expected_body > 0) {
+        if (expected_body > max_body_cap) {
+            return send_err_resp(
+                client_fd,
+                resp_buf,
+                sizeof(resp_buf),
+                413,
+                "Payload Too Large",
+                "body exceeds limit"
+            );
+        }
+
         size_t already = (used > hdr_total_len) ? (used - hdr_total_len) : 0;
         size_t copy_init = already < expected_body ? already : expected_body;
         if (copy_init > 0) {
@@ -102,24 +142,28 @@ int cjang_serve_client_fd(
             body_got = copy_init;
         }
 
+        int body_io_err = 0;
         while (body_got < expected_body) {
             ssize_t r = read_chunk_retry(client_fd, body_buf + body_got, expected_body - body_got);
-            if (r <= 0) {
+            if (r < 0) {
+                body_io_err = 1;
+                break;
+            }
+            if (r == 0) {
                 break;
             }
             body_got += (size_t)r;
         }
 
         if (body_got < expected_body) {
-            size_t rlen = cjang_api_build_http_response(
+            return send_err_resp(
+                client_fd,
                 resp_buf,
                 sizeof(resp_buf),
                 400,
                 "Bad Request",
-                "text/plain; charset=utf-8",
-                "truncated body"
+                body_io_err ? "body read error" : "truncated body"
             );
-            return cjang_write_all_and_close(client_fd, resp_buf, rlen);
         }
     }
     body_buf[body_got] = '\0';
@@ -135,12 +179,12 @@ int cjang_serve_client_fd(
     );
 
     if (rlen == 0) {
-        rlen = cjang_api_build_http_response(
+        return send_err_resp(
+            client_fd,
             resp_buf,
             sizeof(resp_buf),
             500,
             "Internal Server Error",
-            "text/plain; charset=utf-8",
             "response buffer error"
         );
     }
