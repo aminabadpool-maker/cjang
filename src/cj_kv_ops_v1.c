@@ -1,4 +1,5 @@
 #include "cj_kv_ops_v1.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -409,8 +410,9 @@ long long cj_kv_get_int(const cj_kv_map_t *m, const char *key, long long fallbac
     const char *v = cj_kv_get_ptr(m, key);
     if (!v || v[0] == '\0') return fallback;
     char *endp = NULL;
+    errno = 0;
     long long parsed = strtoll(v, &endp, 10);
-    if (endp == v || *endp != '\0') return fallback;
+    if (errno != 0 || endp == v || *endp != '\0') return fallback;
     return parsed;
 }
 
