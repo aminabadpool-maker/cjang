@@ -227,7 +227,9 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
                 }
             } else if (body_start) {
                 size_t rem = total_read - (size_t)(body_start - buf);
-                if (rem >= CJANG_MAX_BODY_LEN) rem = CJANG_MAX_BODY_LEN - 1;
+                if (sizeof(req.body) > 0 && rem >= sizeof(req.body)) {
+                    rem = sizeof(req.body) - 1;
+                }
                 if (rem > 0) {
                     memcpy(req.body, body_start, rem);
                     req.body_len = rem;
