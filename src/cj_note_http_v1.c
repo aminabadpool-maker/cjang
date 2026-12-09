@@ -1,4 +1,5 @@
 #include "cj_note_http_v1.h"
+#include "cj_http_crud_helpers.h"
 #include "cj_note_db_v1.h"
 #include "cj_http_body_v1.h"
 #include "cj_http_query_v1.h"
@@ -24,12 +25,7 @@ static int parse_note_uint(const char *req_buf, const char *key, unsigned int *o
     }
 
     if (!found) return -1;
-    for (size_t i = 0; raw[i] != '\0'; i++) {
-        if (raw[i] < '0' || raw[i] > '9') return -1;
-    }
-
-    *out_val = (unsigned int)strtoul(raw, NULL, 10);
-    return 0;
+    return cj_parse_u32_strict(raw, out_val) ? 0 : -1;
 }
 
 static void parse_note_str(const char *req_buf, const char *key, char *dst, size_t dst_cap) {
@@ -60,28 +56,13 @@ size_t cj_note_http_create_resp(const char *req_buf, char *resp_buf, size_t resp
 
     char item_json[1536];
     if (cj_note_db_format_item_json(new_id, item_json, sizeof(item_json)) == 0) {
-        return cj_http_build_text_resp(
-            200,
-            "OK",
-            "application/json; charset=utf-8",
-            "{\"ok\":true}",
-            resp_buf,
-            resp_cap
-        );
+        return cj_send_json_200("{\"ok\":true}", resp_buf, resp_cap);
     }
 
     char out[1664];
-    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"note\":%s}", item_json);
-    if (n <= 0 || (size_t)n >= sizeof(out)) return 0;
+    if (!cj_build_ok_item_json(out, sizeof(out), "note", item_json)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        out,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(out, resp_buf, resp_cap);
 }
 
 size_t cj_note_http_list_resp(char *resp_buf, size_t resp_cap) {
@@ -116,17 +97,9 @@ size_t cj_note_http_list_resp(char *resp_buf, size_t resp_cap) {
     list_buf[pos] = '\0';
 
     char out[17000];
-    int n = snprintf(out, sizeof(out), "{\"count\":%zu,\"notes\":%s}", emitted, list_buf);
-    if (n <= 0 || (size_t)n >= sizeof(out)) return 0;
+    if (!cj_build_list_json(out, sizeof(out), emitted, "notes", list_buf)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        out,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(out, resp_buf, resp_cap);
 }
 
 size_t cj_note_http_update_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
@@ -159,28 +132,13 @@ size_t cj_note_http_update_resp(const char *req_buf, char *resp_buf, size_t resp
 
     char item_json[1536];
     if (cj_note_db_format_item_json(id, item_json, sizeof(item_json)) == 0) {
-        return cj_http_build_text_resp(
-            200,
-            "OK",
-            "application/json; charset=utf-8",
-            "{\"ok\":true}",
-            resp_buf,
-            resp_cap
-        );
+        return cj_send_json_200("{\"ok\":true}", resp_buf, resp_cap);
     }
 
     char out[1664];
-    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"note\":%s}", item_json);
-    if (n <= 0 || (size_t)n >= sizeof(out)) return 0;
+    if (!cj_build_ok_item_json(out, sizeof(out), "note", item_json)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        out,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(out, resp_buf, resp_cap);
 }
 
 size_t cj_note_http_delete_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
@@ -203,15 +161,7 @@ size_t cj_note_http_delete_resp(const char *req_buf, char *resp_buf, size_t resp
     }
 
     char out[160];
-    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"deleted_id\":%u,\"count\":%zu}", id, cj_note_db_count());
-    if (n <= 0 || (size_t)n >= sizeof(out)) return 0;
+    if (!cj_build_deleted_json(out, sizeof(out), id, cj_note_db_count())) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        out,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(out, resp_buf, resp_cap);
 }

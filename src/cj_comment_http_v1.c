@@ -1,4 +1,5 @@
 #include "cj_comment_http_v1.h"
+#include "cj_http_crud_helpers.h"
 #include "cj_comment_db_v1.h"
 #include "cj_http_body_v1.h"
 #include "cj_http_query_v1.h"
@@ -28,12 +29,7 @@ static int parse_uint_field(const char *req_buf, const char *key, unsigned int *
     }
 
     if (!found) return -1;
-    for (size_t i = 0; raw[i] != '\0'; i++) {
-        if (raw[i] < '0' || raw[i] > '9') return -1;
-    }
-
-    *out_val = (unsigned int)strtoul(raw, NULL, 10);
-    return 0;
+    return cj_parse_u32_strict(raw, out_val) ? 0 : -1;
 }
 
 static void parse_str_field(const char *req_buf, const char *key, char *dst, size_t dst_cap) {
@@ -69,28 +65,13 @@ size_t cj_comment_http_add_resp(const char *req_buf, char *resp_buf, size_t resp
 
     char item_json[1024];
     if (cj_comment_db_format_item_json(new_id, item_json, sizeof(item_json)) == 0) {
-        return cj_http_build_text_resp(
-            200,
-            "OK",
-            "application/json; charset=utf-8",
-            "{\"ok\":true}",
-            resp_buf,
-            resp_cap
-        );
+        return cj_send_json_200("{\"ok\":true}", resp_buf, resp_cap);
     }
 
     char body[1152];
-    int n = snprintf(body, sizeof(body), "{\"ok\":true,\"comment\":%s}", item_json);
-    if (n <= 0 || (size_t)n >= sizeof(body)) return 0;
+    if (!cj_build_ok_item_json(body, sizeof(body), "comment", item_json)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        body,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(body, resp_buf, resp_cap);
 }
 
 size_t cj_comment_http_list_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
@@ -135,17 +116,9 @@ size_t cj_comment_http_list_resp(const char *req_buf, char *resp_buf, size_t res
     list_buf[pos] = '\0';
 
     char body[17000];
-    int n = snprintf(body, sizeof(body), "{\"count\":%zu,\"comments\":%s}", emitted, list_buf);
-    if (n <= 0 || (size_t)n >= sizeof(body)) return 0;
+    if (!cj_build_list_json(body, sizeof(body), emitted, "comments", list_buf)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        body,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(body, resp_buf, resp_cap);
 }
 
 size_t cj_comment_http_moderate_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
@@ -173,14 +146,7 @@ size_t cj_comment_http_moderate_resp(const char *req_buf, char *resp_buf, size_t
     int n = snprintf(body, sizeof(body), "{\"ok\":true,\"id\":%u,\"status\":%u}", id, status_val);
     if (n <= 0 || (size_t)n >= sizeof(body)) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        body,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(body, resp_buf, resp_cap);
 }
 
 size_t cj_comment_http_delete_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
@@ -203,15 +169,7 @@ size_t cj_comment_http_delete_resp(const char *req_buf, char *resp_buf, size_t r
     }
 
     char body[160];
-    int n = snprintf(body, sizeof(body), "{\"ok\":true,\"deleted_id\":%u,\"count\":%zu}", id, cj_comment_db_count());
-    if (n <= 0 || (size_t)n >= sizeof(body)) return 0;
+    if (!cj_build_deleted_json(body, sizeof(body), id, cj_comment_db_count())) return 0;
 
-    return cj_http_build_text_resp(
-        200,
-        "OK",
-        "application/json; charset=utf-8",
-        body,
-        resp_buf,
-        resp_cap
-    );
+    return cj_send_json_200(body, resp_buf, resp_cap);
 }
