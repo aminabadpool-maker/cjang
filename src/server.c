@@ -219,16 +219,28 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
                     req.body_len = to_copy;
                 }
 
-                while (req.body_len < content_len && total_read < sizeof(buf) - 1) {
-                    ssize_t n = recv(client_fd, buf + total_read, sizeof(buf) - 1 - total_read, 0);
-                    if (n <= 0) break;
-                    size_t avail = (size_t)n;
-                    size_t needed = content_len - req.body_len;
-                    size_t take = avail < needed ? avail : needed;
-                    memcpy(req.body + req.body_len, buf + total_read, take);
-                    req.body_len += take;
-                    total_read += avail;
-                }
+                    while (req.body_len < content_len && total_read < sizeof(buf) - 1) {
+                        ssize_t n = recv(client_fd, buf + total_read, sizeof(buf) - 1 - total_read, 0);
+                        if (n <= 0) break;
+                        size_t avail = (size_t)n;
+                        size_t needed = content_len - req.body_len;
+                        size_t take = avail < needed ? avail : needed;
+                        memcpy(req.body + req.body_len, buf + total_read, take);
+                        req.body_len += take;
+                        total_read += avail;
+                    }
+                    while (req.body_len < content_len && sizeof(req.body) > 0 && req.body_len < sizeof(req.body) - 1) {
+                        size_t cap_left = (sizeof(req.body) - 1) - req.body_len;
+                        size_t needed = content_len - req.body_len;
+                        size_t ask = cap_left < needed ? cap_left : needed;
+                        ssize_t n = recv(client_fd, req.body + req.body_len, ask, 0);
+                        if (n <= 0) break;
+                        req.body_len += (size_t)n;
+                    }
+                    if (sizeof(req.body) > 0) {
+                        size_t term_idx = req.body_len < sizeof(req.body) ? req.body_len : sizeof(req.body) - 1;
+                        req.body[term_idx] = '\0';
+                    }
             } else if (body_start) {
                 size_t rem = total_read - (size_t)(body_start - buf);
                 if (sizeof(req.body) > 0 && rem >= sizeof(req.body)) {
