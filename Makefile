@@ -40,3 +40,27 @@ $(RELEASE_DIR)/%.o: src/%.c
 
 clean-release:
 	rm -rf $(RELEASE_DIR)
+
+# --- Optional Sets (disabled by default; enable per user choice) ---
+CJANG_OPT_VEC ?= 0
+CJANG_OPT_LEGACY_DB ?= 0
+CJANG_OPT_CUSTOM ?= 0
+
+OPT_DEFINES :=
+OPT_LDFLAGS :=
+
+ifeq ($(CJANG_OPT_VEC),1)
+OPT_DEFINES += -DCJANG_OPT_VEC
+OPT_LDFLAGS += -lm
+endif
+
+ifeq ($(CJANG_OPT_LEGACY_DB),1)
+OPT_DEFINES += -DCJANG_OPT_LEGACY_DB
+endif
+
+ifeq ($(CJANG_OPT_CUSTOM),1)
+OPT_DEFINES += -DCJANG_OPT_CUSTOM
+endif
+
+RELEASE_CFLAGS += $(OPT_DEFINES)
+RELEASE_LDFLAGS += $(OPT_LDFLAGS)
