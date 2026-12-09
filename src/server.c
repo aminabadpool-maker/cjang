@@ -102,13 +102,13 @@ static void parse_headers(cjang_request_t *req, const char *hdr_start, const cha
 static const char *find_header_end(const char *buf, size_t len, size_t *sep_len) {
     for (size_t i = 0; i + 3 < len; ++i) {
         if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') {
-            *sep_len = 4;
+            if (sep_len) *sep_len = 4;
             return buf + i + 4;
         }
     }
     for (size_t i = 0; i + 1 < len; ++i) {
         if (buf[i] == '\n' && buf[i + 1] == '\n') {
-            *sep_len = 2;
+            if (sep_len) *sep_len = 2;
             return buf + i + 2;
         }
     }
@@ -116,6 +116,9 @@ static const char *find_header_end(const char *buf, size_t len, size_t *sep_len)
 }
 
 int cjang_serve(const cjang_app_t *app, const char *host, int port) {
+    if (!app || !host || port <= 0 || port > 65535) {
+        return -1;
+    }
     int srv_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (srv_fd < 0) {
         perror("socket");
