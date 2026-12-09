@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 199309L
 #include "api_metrics.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +35,13 @@ static int parse_http_status_code(const char *resp) {
     if (*sp < '0' || *sp > '9') {
         return 0;
     }
-    return atoi(sp);
+    char *endptr = NULL;
+    errno = 0;
+    long val = strtol(sp, &endptr, 10);
+    if (errno != 0 || endptr == sp || val < 100 || val > 599) {
+        return 0;
+    }
+    return (int)val;
 }
 
 void cjang_metrics_reset(cjang_metrics_t *m) {
