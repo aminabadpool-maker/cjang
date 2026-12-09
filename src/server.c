@@ -8,9 +8,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #define RECV_BUF_SIZE 4096
+#define CLIENT_IO_TIMEOUT_SEC 5
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 static const char *trim_left_spaces(const char *s, const char *end) {
     while (s < end && (*s == ' ' || *s == '\t')) {
@@ -115,6 +121,42 @@ static const char *find_header_end(const char *buf, size_t len, size_t *sep_len)
     return NULL;
 }
 
+static void apply_client_timeouts(int fd, time_t sec) {
+    struct timeval tv;
+    tv.tv_sec = sec;
+    tv.tv_usec = 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
+static ssize_t recv_retry(int fd, void *buf, size_t len) {
+    for (;;) {
+        ssize_t n = recv(fd, buf, len, 0);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        return n;
+    }
+}
+
+static int send_all_buf(int fd, const char *buf, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n = send(fd, buf + sent, len - sent, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (n == 0) {
+            return -1;
+        }
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
 int cjang_serve(const cjang_app_t *app, const char *host, int port) {
     if (!app || !host || port <= 0 || port > 65535) {
         return -1;
@@ -156,9 +198,14 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
     for (;;) {
         int client_fd = accept(srv_fd, NULL, NULL);
         if (client_fd < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
             perror("accept");
             continue;
         }
+
+        apply_client_timeouts(client_fd, CLIENT_IO_TIMEOUT_SEC);
 
         char buf[RECV_BUF_SIZE];
         size_t total_read = 0;
@@ -166,7 +213,7 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
         const char *body_start = NULL;
 
         while (total_read < sizeof(buf) - 1) {
-            ssize_t n = recv(client_fd, buf + total_read, sizeof(buf) - 1 - total_read, 0);
+            ssize_t n = recv_retry(client_fd, buf + total_read, sizeof(buf) - 1 - total_read);
             if (n <= 0) break;
             total_read += (size_t)n;
             buf[total_read] = '\0';
@@ -222,28 +269,28 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
                     req.body_len = to_copy;
                 }
 
-                    while (req.body_len < content_len && total_read < sizeof(buf) - 1) {
-                        ssize_t n = recv(client_fd, buf + total_read, sizeof(buf) - 1 - total_read, 0);
-                        if (n <= 0) break;
-                        size_t avail = (size_t)n;
-                        size_t needed = content_len - req.body_len;
-                        size_t take = avail < needed ? avail : needed;
-                        memcpy(req.body + req.body_len, buf + total_read, take);
-                        req.body_len += take;
-                        total_read += avail;
-                    }
-                    while (req.body_len < content_len && sizeof(req.body) > 0 && req.body_len < sizeof(req.body) - 1) {
-                        size_t cap_left = (sizeof(req.body) - 1) - req.body_len;
-                        size_t needed = content_len - req.body_len;
-                        size_t ask = cap_left < needed ? cap_left : needed;
-                        ssize_t n = recv(client_fd, req.body + req.body_len, ask, 0);
-                        if (n <= 0) break;
-                        req.body_len += (size_t)n;
-                    }
-                    if (sizeof(req.body) > 0) {
-                        size_t term_idx = req.body_len < sizeof(req.body) ? req.body_len : sizeof(req.body) - 1;
-                        req.body[term_idx] = '\0';
-                    }
+                while (req.body_len < content_len && total_read < sizeof(buf) - 1) {
+                    ssize_t n = recv_retry(client_fd, buf + total_read, sizeof(buf) - 1 - total_read);
+                    if (n <= 0) break;
+                    size_t avail = (size_t)n;
+                    size_t needed = content_len - req.body_len;
+                    size_t take = avail < needed ? avail : needed;
+                    memcpy(req.body + req.body_len, buf + total_read, take);
+                    req.body_len += take;
+                    total_read += avail;
+                }
+                while (req.body_len < content_len && sizeof(req.body) > 0 && req.body_len < sizeof(req.body) - 1) {
+                    size_t cap_left = (sizeof(req.body) - 1) - req.body_len;
+                    size_t needed = content_len - req.body_len;
+                    size_t ask = cap_left < needed ? cap_left : needed;
+                    ssize_t n = recv_retry(client_fd, req.body + req.body_len, ask);
+                    if (n <= 0) break;
+                    req.body_len += (size_t)n;
+                }
+                if (sizeof(req.body) > 0) {
+                    size_t term_idx = req.body_len < sizeof(req.body) ? req.body_len : sizeof(req.body) - 1;
+                    req.body[term_idx] = '\0';
+                }
             } else if (body_start) {
                 size_t rem = total_read - (size_t)(body_start - buf);
                 if (sizeof(req.body) > 0 && rem >= sizeof(req.body)) {
@@ -272,11 +319,10 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
                 body_len
             );
 
-            if (h_len > 0) {
-                send(client_fd, header, (size_t)h_len, 0);
-            }
-            if (body_len > 0) {
-                send(client_fd, res.body, body_len, 0);
+            if (h_len > 0 && (size_t)h_len < sizeof(header)) {
+                if (send_all_buf(client_fd, header, (size_t)h_len) == 0 && body_len > 0) {
+                    (void)send_all_buf(client_fd, res.body, body_len);
+                }
             }
         }
 
