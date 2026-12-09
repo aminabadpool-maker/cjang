@@ -32,6 +32,19 @@ static void copy_n_term(char *dst, size_t cap, const char *src, size_t len) {
     dst[n] = '\0';
 }
 
+static void trim_ws_span(const char *start, const char *end, const char **out_s, const char **out_e) {
+    const char *s = start;
+    const char *e = end;
+    while (s < e && (*s == ' ' || *s == '\t')) {
+        s++;
+    }
+    while (e > s && (e[-1] == ' ' || e[-1] == '\t')) {
+        e--;
+    }
+    *out_s = s;
+    *out_e = e;
+}
+
 /* 1. Case-insensitive HTTP header lookup */
 int cjang_ext_header_get(const char *raw_req, const char *name, char *out, size_t out_cap) {
     if (!raw_req || !name || !name[0] || !out || out_cap == 0) {
@@ -74,14 +87,9 @@ int cjang_ext_header_get(const char *raw_req, const char *name, char *out, size_
         if (colon != NULL) {
             size_t hlen = (size_t)(colon - line);
             if (hlen == nlen && ascii_ieq(line, name, nlen)) {
-                const char *v = colon + 1;
-                const char *vend = line + llen;
-                while (v < vend && (*v == ' ' || *v == '\t')) {
-                    v++;
-                }
-                while (vend > v && (vend[-1] == ' ' || vend[-1] == '\t')) {
-                    vend--;
-                }
+                const char *v = NULL;
+                const char *vend = NULL;
+                trim_ws_span(colon + 1, line + llen, &v, &vend);
                 size_t vlen = (size_t)(vend - v);
                 copy_n_term(out, out_cap, v, vlen);
                 return (int)(vlen < (out_cap - 1) ? vlen : (out_cap - 1));
@@ -115,11 +123,9 @@ int cjang_ext_cookie_get(const char *cookie_hdr, const char *name, char *out, si
         if (eq != NULL) {
             size_t klen = (size_t)(eq - p);
             if (klen == nlen && strncmp(p, name, nlen) == 0) {
-                const char *val = eq + 1;
-                const char *vend = end;
-                while (vend > val && (vend[-1] == ' ' || vend[-1] == '\t')) {
-                    vend--;
-                }
+                const char *val = NULL;
+                const char *vend = NULL;
+                trim_ws_span(eq + 1, end, &val, &vend);
                 size_t vlen = (size_t)(vend - val);
                 copy_n_term(out, out_cap, val, vlen);
                 return (int)(vlen < (out_cap - 1) ? vlen : (out_cap - 1));
@@ -282,6 +288,9 @@ int cjang_ext_json_get_int64(const char *json, size_t json_len, const char *key,
             if (nlen == 0) {
                 return -1;
             }
+            if (p + nlen < json_len && isdigit((unsigned char)json[p + nlen])) {
+                return -1;
+            }
             num_buf[nlen] = '\0';
             errno = 0;
             char *endp = NULL;
@@ -358,7 +367,7 @@ int cjang_ext_rate_allow(cjang_ext_rate_t *rl) {
         return 1;
     }
     uint64_t now_sec = (uint64_t)ts.tv_sec;
-    if (rl->window_start_sec == 0 || now_sec >= rl->window_start_sec + rl->window_sec) {
+    if (rl->window_start_sec == 0 || (now_sec - rl->window_start_sec) >= rl->window_sec) {
         rl->window_start_sec = now_sec;
         rl->count_in_window = 1;
         return 1;
@@ -392,27 +401,22 @@ int cjang_ext_parse_kv_line(
     if (*sep != '=' && *sep != ':') {
         return -1;
     }
-    const char *kend = sep;
-    while (kend > p && (kend[-1] == ' ' || kend[-1] == '\t')) {
-        kend--;
-    }
-    if (kend <= p) {
+    const char *kstart = NULL;
+    const char *kend = NULL;
+    trim_ws_span(p, sep, &kstart, &kend);
+    if (kend <= kstart) {
         return -1;
     }
-    const char *v = sep + 1;
-    while (*v == ' ' || *v == '\t') {
-        v++;
+    const char *vstart = NULL;
+    const char *vend = NULL;
+    const char *raw_vend = sep + 1;
+    while (*raw_vend != '\0' && *raw_vend != '\r' && *raw_vend != '\n') {
+        raw_vend++;
     }
-    const char *vend = v;
-    while (*vend != '\0' && *vend != '\r' && *vend != '\n') {
-        vend++;
-    }
-    while (vend > v && (vend[-1] == ' ' || vend[-1] == '\t')) {
-        vend--;
-    }
+    trim_ws_span(sep + 1, raw_vend, &vstart, &vend);
 
-    copy_n_term(key_out, key_cap, p, (size_t)(kend - p));
-    copy_n_term(val_out, val_cap, v, (size_t)(vend - v));
+    copy_n_term(key_out, key_cap, kstart, (size_t)(kend - kstart));
+    copy_n_term(val_out, val_cap, vstart, (size_t)(vend - vstart));
     return 0;
 }
 
