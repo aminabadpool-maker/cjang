@@ -16,12 +16,22 @@ static int ieq_n(const char *a, const char *b, size_t n) {
     return 1;
 }
 
+static char unescape_json_char(char esc) {
+    switch (esc) {
+        case 'n': return '\n';
+        case 'r': return '\r';
+        case 't': return '\t';
+        default:  return esc;
+    }
+}
+
 int cjang_plus_bearer_get(const char *raw_req, char *out, size_t out_cap) {
     if (!raw_req || !out || out_cap < 2) {
         return -1;
     }
     char auth[512];
-    if (cjang_ext_header_get(raw_req, "authorization", auth, sizeof(auth)) <= 0) {
+    int hlen = cjang_ext_header_get(raw_req, "authorization", auth, sizeof(auth));
+    if (hlen <= 0 || (size_t)hlen >= sizeof(auth) - 1) {
         return -1;
     }
     const char *p = auth;
@@ -39,10 +49,12 @@ int cjang_plus_bearer_get(const char *raw_req, char *out, size_t out_cap) {
         return -1;
     }
     size_t tlen = strlen(p);
-    size_t n = tlen < (out_cap - 1) ? tlen : (out_cap - 1);
-    memcpy(out, p, n);
-    out[n] = '\0';
-    return (int)n;
+    if (tlen >= out_cap) {
+        return -1;
+    }
+    memcpy(out, p, tlen);
+    out[tlen] = '\0';
+    return (int)tlen;
 }
 
 int cjang_plus_param_get_i64(const char *kv_str, size_t kv_len, const char *key, int64_t *out_val) {
@@ -108,11 +120,7 @@ int cjang_plus_json_get_str(const char *json, size_t json_len, const char *key, 
             while (p < json_len && json[p] != '"') {
                 char c = json[p++];
                 if (c == '\\' && p < json_len) {
-                    char esc = json[p++];
-                    if (esc == 'n') c = '\n';
-                    else if (esc == 'r') c = '\r';
-                    else if (esc == 't') c = '\t';
-                    else c = esc;
+                    c = unescape_json_char(json[p++]);
                 }
                 if (w + 1 < out_cap) {
                     out[w++] = c;
