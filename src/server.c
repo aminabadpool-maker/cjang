@@ -2,6 +2,7 @@
 #include "cjang.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,11 +199,14 @@ int cjang_serve(const cjang_app_t *app, const char *host, int port) {
             size_t content_len = 0;
             const char *cl_hdr = cjang_header_get(&req, "Content-Length");
             if (cl_hdr && *cl_hdr != '\0') {
-                long parsed_cl = strtol(cl_hdr, NULL, 10);
-                if (parsed_cl > 0) {
+                char *endptr = NULL;
+                errno = 0;
+                long parsed_cl = strtol(cl_hdr, &endptr, 10);
+                if (errno == 0 && endptr != cl_hdr && *endptr == '\0' && parsed_cl > 0) {
+                    size_t max_body = sizeof(req.body) > 0 ? sizeof(req.body) - 1 : 0;
                     content_len = (size_t)parsed_cl;
-                    if (content_len >= CJANG_MAX_BODY_LEN) {
-                        content_len = CJANG_MAX_BODY_LEN - 1;
+                    if (content_len > max_body) {
+                        content_len = max_body;
                     }
                 }
             }
