@@ -85,3 +85,18 @@ test-vec-san: build
 	$(CC) -std=c11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -Iinclude \
 		$(VEC_SRCS) tests/test_cj_note_vec_hook_v1.c -lpthread -lm -o build/test_cj_note_vec_hook_v1_san
 	TMPDIR="$(VEC_TMP)" ./build/test_cj_note_vec_hook_v1_san
+
+# cj_note_vec_sync_v1 targets
+VEC_SYNC_CFLAGS := -std=c11 -Wall -Wextra -Werror -O2 -Iinclude
+VEC_SYNC_SAN_CFLAGS := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude
+
+.PHONY: test-vec-sync test-vec-sync-san
+test-vec-sync:
+	mkdir -p build
+	$(CC) $(VEC_SYNC_CFLAGS) src/cj_note_vec_sync_v1.c tests/test_cj_note_vec_sync_v1.c -lpthread -o build/test_cj_note_vec_sync_v1
+	./build/test_cj_note_vec_sync_v1
+
+test-vec-sync-san:
+	mkdir -p build
+	$(CC) $(VEC_SYNC_SAN_CFLAGS) src/cj_note_vec_sync_v1.c tests/test_cj_note_vec_sync_v1.c -lpthread -o build/test_cj_note_vec_sync_v1_san
+	./build/test_cj_note_vec_sync_v1_san
