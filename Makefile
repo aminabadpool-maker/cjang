@@ -64,3 +64,23 @@ endif
 
 RELEASE_CFLAGS += $(OPT_DEFINES)
 RELEASE_LDFLAGS += $(OPT_LDFLAGS)
+
+
+VEC_TMP ?= $(if $(TMPDIR),$(TMPDIR),$(if $(PREFIX),$(PREFIX)/tmp,/tmp))
+VEC_SRCS := src/cj_note_vec_v1.c src/cj_note_vec_hook_v1.c
+VEC_TESTS := tests/test_cj_note_vec_v1.c tests/test_cj_note_vec_hook_v1.c
+
+test-vec: build
+	@mkdir -p "$(VEC_TMP)"
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude \
+		src/cj_note_vec_v1.c tests/test_cj_note_vec_v1.c -lm -o build/test_cj_note_vec_v1
+	TMPDIR="$(VEC_TMP)" ./build/test_cj_note_vec_v1
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude \
+		$(VEC_SRCS) tests/test_cj_note_vec_hook_v1.c -lpthread -lm -o build/test_cj_note_vec_hook_v1
+	TMPDIR="$(VEC_TMP)" ./build/test_cj_note_vec_hook_v1
+
+test-vec-san: build
+	@mkdir -p "$(VEC_TMP)"
+	$(CC) -std=c11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -Iinclude \
+		$(VEC_SRCS) tests/test_cj_note_vec_hook_v1.c -lpthread -lm -o build/test_cj_note_vec_hook_v1_san
+	TMPDIR="$(VEC_TMP)" ./build/test_cj_note_vec_hook_v1_san
