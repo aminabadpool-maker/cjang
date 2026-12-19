@@ -79,6 +79,7 @@ test-vec: build
 		$(VEC_SRCS) tests/test_cj_note_vec_hook_v1.c -lpthread -lm -o build/test_cj_note_vec_hook_v1
 	TMPDIR="$(VEC_TMP)" ./build/test_cj_note_vec_hook_v1
 
+	TMPDIR="$(VEC_TMP)" bash ./scripts/smoke_notes_search.sh
 test-vec-san: build
 	@mkdir -p "$(VEC_TMP)"
 	$(CC) -std=c11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -Iinclude \
