@@ -30,6 +30,11 @@ size_t cj_portal_route_v36(
         return cj_note_http_create_resp(req_buf, resp_buf, resp_cap);
     }
 
+    if (route_match(target, "/notes/search")) {
+        if (strcmp(method, "POST") != 0) return cj_http_build_405(resp_buf, resp_cap);
+        return cj_note_http_search_resp(req_buf, resp_buf, resp_cap);
+    }
+
     if (route_match(target, "/notes")) {
         if (strcmp(method, "GET") != 0) return cj_http_build_405(resp_buf, resp_cap);
         return cj_note_http_list_resp(resp_buf, resp_cap);

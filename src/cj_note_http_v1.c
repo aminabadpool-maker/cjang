@@ -1,4 +1,7 @@
 #include "cj_note_http_v1.h"
+#if defined(CJANG_OPT_VEC) && CJANG_OPT_VEC
+#include "cj_note_vec_hook_v1.h"
+#endif
 #include "cj_http_crud_helpers.h"
 #include "cj_note_db_v1.h"
 #include "cj_http_body_v1.h"
@@ -53,6 +56,9 @@ size_t cj_note_http_create_resp(const char *req_buf, char *resp_buf, size_t resp
     if (cj_note_db_create(title, body_txt, &new_id) != 0) {
         return cj_http_build_400(resp_buf, resp_cap);
     }
+#if defined(CJANG_OPT_VEC) && CJANG_OPT_VEC
+    (void)cj_note_vec_hook_on_upsert((uint64_t)new_id, body_txt);
+#endif
 
     char item_json[1536];
     if (cj_note_db_format_item_json(new_id, item_json, sizeof(item_json)) == 0) {
@@ -159,9 +165,40 @@ size_t cj_note_http_delete_resp(const char *req_buf, char *resp_buf, size_t resp
             resp_cap
         );
     }
+#if defined(CJANG_OPT_VEC) && CJANG_OPT_VEC
+    (void)cj_note_vec_hook_on_delete((uint64_t)id);
+#endif
 
     char out[160];
     if (!cj_build_deleted_json(out, sizeof(out), id, cj_note_db_count())) return 0;
 
     return cj_send_json_200(out, resp_buf, resp_cap);
+}
+
+size_t cj_note_http_search_resp(const char *req_buf, char *resp_buf, size_t resp_cap) {
+    if (!resp_buf || resp_cap == 0) return 0;
+#if !defined(CJANG_OPT_VEC) || !CJANG_OPT_VEC
+    (void)req_buf;
+    return cj_http_build_text_resp(
+        501,
+        "Not Implemented",
+        "application/json; charset=utf-8",
+        "{\"ok\":false,\"error\":\"vec_disabled\"}",
+        resp_buf,
+        resp_cap
+    );
+#else
+    char query[256];
+    parse_note_str(req_buf, "query", query, sizeof(query));
+    if (!query[0]) {
+        return cj_http_build_400(resp_buf, resp_cap);
+    }
+    unsigned int top_k = 5;
+    (void)parse_note_uint(req_buf, "top_k", &top_k);
+    char body[2048];
+    if (cj_note_vec_hook_search_json(query, (size_t)top_k, body, sizeof(body)) < 0) {
+        return cj_http_build_400(resp_buf, resp_cap);
+    }
+    return cj_send_json_200(body, resp_buf, resp_cap);
+#endif
 }
